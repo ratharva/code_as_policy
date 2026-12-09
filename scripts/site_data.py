@@ -16,31 +16,32 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "site" / "assets"
 
-# run-name prefix -> (phase, model label, effort). Qwen tags are matched before the generic ones.
+# run-name prefix -> (study, model label, effort, public model slug). Qwen tags are matched before the
+# generic ones. "study" names what each batch tested; the published data uses only these public names.
 BATCHES = [
-    (r"^p4s-", "p4", "Sonnet 5.5", "medium"),
-    (r"^p4h-opus-", "p4", "Opus 5.5", "high"),
-    (r"^p4h-astra-", "p4", "GPT-6.2 Astra", "high"),
-    (r"^p4h-", "p4", "Sonnet 5.5", "high"),
-    (r"^p5s-", "p5", "Sonnet 5.5", "high"),
-    (r"^p5a-", "p5", "GPT-6.2 Astra", "high"),
-    (r"^p5bs-", "p5b", "Sonnet 5.5", "high"),
-    (r"^p5ba-", "p5b", "GPT-6.2 Astra", "high"),
-    (r"^qwenwf-", "qwen", "Qwen (local) + working method", "-"),
-    (r"^qwenfix-", "qwen", "Qwen (local) + harness fixes", "-"),
-    (r"^qwen-", "qwen", "Qwen (local) baseline", "-"),
+    (r"^p4s-", "simulator", "Sonnet 5.5", "medium", "sonnet-medium"),
+    (r"^p4h-opus-", "simulator", "Opus 5.5", "high", "opus"),
+    (r"^p4h-astra-", "simulator", "GPT-6.2 Astra", "high", "astra"),
+    (r"^p4h-", "simulator", "Sonnet 5.5", "high", "sonnet"),
+    (r"^p5s-", "library_close", "Sonnet 5.5", "high", "sonnet"),
+    (r"^p5a-", "library_close", "GPT-6.2 Astra", "high", "astra"),
+    (r"^p5bs-", "library_far", "Sonnet 5.5", "high", "sonnet"),
+    (r"^p5ba-", "library_far", "GPT-6.2 Astra", "high", "astra"),
+    (r"^qwenwf-", "local_model", "Qwen4 Q3 + working method", "-", "qwen4q3-method"),
+    (r"^qwenfix-", "local_model", "Qwen4 Q3 + harness fixes", "-", "qwen4q3-fixes"),
+    (r"^qwen-", "local_model", "Qwen4 Q3 baseline", "-", "qwen4q3-baseline"),
 ]
 
 
 def classify(name: str):
-    for pat, phase, model, effort in BATCHES:
+    for pat, study, model, effort, slug in BATCHES:
         if re.match(pat, name):
-            return phase, model, effort
+            return study, model, effort, slug
     return None
 
 
-def setup_of(name: str, phase: str) -> str:
-    if phase == "p4":
+def setup_of(name: str, study: str) -> str:
+    if study == "simulator":
         return "sim" if "-sim-" in name else "offline"
     for s in ("lib10", "lib50", "scratch50"):
         if f"-{s}-" in name:
@@ -57,15 +58,16 @@ def rows():
         c = classify(d.name)
         if not c:
             continue
-        phase, model, effort = c
+        study, model, effort, slug = c
         r = json.loads(rep.read_text())
         a = r.get("agent") or {}
         u = a.get("usage") or {}
         test = r.get("test") or {}
         m = re.search(r"-r(\d+)$", d.name)
         out.append({
-            "phase": phase, "task": d.parent.name, "run": d.name, "model": model, "effort": effort,
-            "setup": setup_of(d.name, phase), "rep": int(m[1]) if m else None,
+            "study": study, "task": d.parent.name, "model": model, "effort": effort,
+            "setup": setup_of(d.name, study), "rep": int(m[1]) if m else None,
+            "run": f"{slug}-{setup_of(d.name, study)}-r{m[1] if m else 0}",
             "clean": test.get("clean", {}).get("success_rate"),
             "nudge": test.get("nudge", {}).get("success_rate"),
             "drop": test.get("drop", {}).get("success_rate"),

@@ -54,3 +54,6 @@
 .video-card figcaption{padding:14px 18px;font-size:14px;line-height:1.6}
 .video-card figcaption .eyebrow{display:block;margin-bottom:4px}
 @media(max-width:760px){.viz-panels{grid-template-columns:1fr}.figure{padding:16px 12px 10px}}
+.pipeline-step code{background:#2b5249;color:#e6efdb}
+.figure-image img{display:block;width:100%;height:auto;border-radius:4px}.figure-image figcaption{font-size:13px;color:var(--muted);margin:12px 0 4px;line-height:1.6}
+.video-grid.three{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.video-grid.three figcaption{font-size:13px;padding:12px 14px}@media(max-width:900px){.video-grid.three{grid-template-columns:1fr}}
