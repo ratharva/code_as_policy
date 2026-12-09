@@ -1,0 +1,354 @@
+{
+ "skills": [
+  {
+   "name": "pixel_to_world",
+   "module": "geometry",
+   "signature": "(uv, z, pixel_center=0.5)",
+   "summary": "Back-project pixels onto the horizontal plane ``z = z`` (metres).",
+   "source": "lift_red__p4h-sim-r2 perception.world / stack_red_on_green__p4h-sim-r1 p2w"
+  },
+  {
+   "name": "world_to_pixel",
+   "module": "geometry",
+   "signature": "(P)",
+   "summary": "Project world points (N, 3) (or (3,)) to head-camera pixels (u, v) -> (N, 2) (or (2,)).",
+   "source": "stack_red_on_green__p4h-sim-r1 perception._project"
+  },
+  {
+   "name": "quat_to_R",
+   "module": "geometry",
+   "signature": "(q)",
+   "summary": "3x3 rotation matrix from quaternion [w, x, y, z].",
+   "source": "lift_red__p4h-sim-r2 policy.quat_to_R"
+  },
+  {
+   "name": "quat_yaw",
+   "module": "geometry",
+   "signature": "(yaw_deg)",
+   "summary": "Quaternion [w, x, y, z] of a downward-pointing gripper with heading ``yaw_deg`` (degrees).",
+   "source": "stack_red_on_green__p4h-sim-r1 policy.quat_yaw"
+  },
+  {
+   "name": "yaw_from_quat",
+   "module": "geometry",
+   "signature": "(q)",
+   "summary": "Heading (degrees) of a downward-pointing gripper from quaternion [w, x, y, z].",
+   "source": "lift_red__p4h-sim-r2 policy (hyaw)"
+  },
+  {
+   "name": "tip_from_hand",
+   "module": "geometry",
+   "signature": "(hand_pos, hand_quat, tip_offset=0.107)",
+   "summary": "Fingertip centre (3,) in the base frame from hand pose (obs['hand_pos'], obs['hand_quat']).",
+   "source": "lift_red__p4h-sim-r2 policy.predict"
+  },
+  {
+   "name": "hand_from_tip",
+   "module": "geometry",
+   "signature": "(tip, hand_quat, tip_offset=0.107)",
+   "summary": "Inverse of :func:`tip_from_hand`.",
+   "source": "lift_red__p4h-sim-r2 policy.predict (inverse)"
+  },
+  {
+   "name": "wrap90",
+   "module": "geometry",
+   "signature": "(deg)",
+   "summary": "Wrap an angle (degrees) to [-45, 45): the canonical yaw of a 90-degree symmetric cube.",
+   "source": "stack_red_on_green__p4h-sim-r1 policy.wrap90"
+  },
+  {
+   "name": "nearest_equivalent_yaw",
+   "module": "geometry",
+   "signature": "(yaw_deg, ref_deg, period=90.0, limit=None)",
+   "summary": "Yaw equivalent to ``yaw_deg`` (mod ``period``) that is closest to ``ref_deg``.",
+   "source": "lift_red__p4h-sim-r2 yaw choice; stack_red_on_green__p4h-sim-r1 place yaw; astra periodic()"
+  },
+  {
+   "name": "make_color",
+   "module": "perception",
+   "signature": "(name, hue_ranges, s_min=100, v_min=50, top_rgb=None, dominant=None)",
+   "summary": "Build a :class:`ColorSpec` for any hue range, e.g. ``make_color('blue', [(100, 130)])``.",
+   "source": "stack_red_on_green__p4h-sim-r1 color_masks (generalised)"
+  },
+  {
+   "name": "as_color",
+   "module": "perception",
+   "signature": "(color)",
+   "summary": "Accept a ColorSpec or a registered name ('red', 'green') and return a ColorSpec.",
+   "source": "new"
+  },
+  {
+   "name": "color_mask",
+   "module": "perception",
+   "signature": "(img, color)",
+   "summary": "Boolean (H, W) mask of pixels matching ``color`` in HSV.",
+   "source": "stack_red_on_green__p4h-sim-r1 perception.color_masks"
+  },
+  {
+   "name": "blob_mask",
+   "module": "perception",
+   "signature": "(img, color)",
+   "summary": "Looser colour mask: RGB dominance rule if the colour has one, else the HSV mask.",
+   "source": "lift_red__p4h-sim-r2 perception.detect_full"
+  },
+  {
+   "name": "top_face",
+   "module": "perception",
+   "signature": "(mask, v, min_pixels=8)",
+   "summary": "Pick the top face of a cube blob: the brightness (V) level whose pixels sit highest",
+   "source": "stack_red_on_green__p4h-sim-r1 perception.top_face"
+  },
+  {
+   "name": "pose_from_mask",
+   "module": "perception",
+   "signature": "(mask, z=0.045, pixel_center=0.5)",
+   "summary": "(x, y, yaw_deg [-45,45), w, h) of a horizontal face mask, back-projected onto plane z.",
+   "source": "stack_red_on_green__p4h-sim-r1 perception.pose_from_mask"
+  },
+  {
+   "name": "silhouette_fit",
+   "module": "perception",
+   "signature": "(mask, yaw_step=3)",
+   "summary": "Fit a projected cube silhouette to a whole-blob mask (use when the top face is",
+   "source": "stack_red_on_green__p4h-sim-r1 perception.silhouette_fit"
+  },
+  {
+   "name": "detect_cube",
+   "module": "perception",
+   "signature": "(img, color, top_z=0.045, min_blob=120, top_frac=(0.25, 0.75), min_iou=0.7, use_silhouette=True)",
+   "summary": "Detect one cube of ``color`` in the head image.",
+   "source": "stack_red_on_green__p4h-sim-r1 perception.detect"
+  },
+  {
+   "name": "detect_cubes",
+   "module": "perception",
+   "signature": "(img, colors, **kw)",
+   "summary": "Dict name -> CubeDetection|None for several colours.",
+   "source": "stack_red_on_green__p4h-sim-r1 perception.detect"
+  },
+  {
+   "name": "detect_cube_exact",
+   "module": "perception",
+   "signature": "(img, color, top_z=0.045, exact_tol=3, min_top=15, max_top=150, min_blob=30, fallback_yaw_deg=-8.0, fallback_bias=(0.0028, 0.004), pixel_center=0.0)",
+   "summary": "Flat-shade detector: the top face is rendered with one exact RGB (``color.top_rgb``).",
+   "source": "lift_red__p4h-sim-r2 perception.detect (+ astra-sim-r3 flat-shade idea)"
+  },
+  {
+   "name": "expected_pixel_area",
+   "module": "perception",
+   "signature": "(x, y, yaw_deg=0.0, z0=0.0, size=0.045)",
+   "summary": "Head-image pixel area of a cube of edge ``size`` with centre (x, y), yaw (deg), resting",
+   "source": "new (occlusion check; cf. stack_red_on_green__p4h-astra-sim-r3 vision.complete)"
+  },
+  {
+   "name": "cube_visibility",
+   "module": "perception",
+   "signature": "(img, color, x=None, y=None, yaw_deg=0.0, z0=0.0, min_pixels=25)",
+   "summary": "Is the cube visible, and how much of it is hidden?",
+   "source": "stack_red_on_green__p4h-astra-sim-r3 vision.detect (complete flag) / sim-r1 area gates"
+  },
+  {
+   "name": "cube_moved",
+   "module": "perception",
+   "signature": "(prev_xy, new_xy, tol=0.012)",
+   "summary": "True if two xy estimates (m) differ by more than ``tol``.",
+   "source": "stack_red_on_green__p4h-sim-r1 red_moved"
+  },
+  {
+   "name": "wrist_blob",
+   "module": "perception",
+   "signature": "(wrist_img, color, min_pixels=30)",
+   "summary": "Colour blob statistics in the wrist image (uint8 RGB 240x320).",
+   "source": "new (no source used the wrist camera)"
+  },
+  {
+   "name": "wrist_centering_error",
+   "module": "perception",
+   "signature": "(blob, target_px=(160.0, 120.0))",
+   "summary": "Pixel offset (du, dv) of a :func:`wrist_blob` from ``target_px`` (the image point where",
+   "source": "new"
+  },
+  {
+   "name": "refine_xy_with_wrist",
+   "module": "perception",
+   "signature": "(xy_head, blob, target_px, metres_per_px, yaw_deg=0.0)",
+   "summary": "Correct a head-camera xy estimate with a wrist-image offset.",
+   "source": "new"
+  },
+  {
+   "name": "make_row",
+   "module": "motion",
+   "signature": "(pos, quat, g)",
+   "summary": "One action row from tip position (3,), quaternion (4,), gripper g (float).",
+   "source": "lift_red__p4h-sim-r2 policy._rows"
+  },
+  {
+   "name": "hold_chunk",
+   "module": "motion",
+   "signature": "(pos, quat, g, n=8)",
+   "summary": "``n`` identical rows (stay where you are / keep the gripper command).",
+   "source": "lift_red__p4h-sim-r2 policy (close phase)"
+  },
+  {
+   "name": "step_toward",
+   "module": "motion",
+   "signature": "(cur, tgt, vmax)",
+   "summary": "Move ``cur`` toward ``tgt`` by at most ``vmax`` (m, Euclidean).  Returns a new array.",
+   "source": "stack_red_on_green__p4h-sim-r1 policy.step_toward"
+  },
+  {
+   "name": "rows_toward",
+   "module": "motion",
+   "signature": "(start, goal, quat, g, speed, n=8)",
+   "summary": "Chunk of ``n`` rows moving from ``start`` toward ``goal`` at <= ``speed`` m per row.",
+   "source": "lift_red__p4h-sim-r2 policy._rows"
+  },
+  {
+   "name": "step_yaw",
+   "module": "motion",
+   "signature": "(cur_deg, target_deg, max_step_deg)",
+   "summary": "Rate-limited yaw update (degrees).",
+   "source": "stack_red_on_green__p4h-sim-r1 yaw clip / astra-sim-r3 turn"
+  },
+  {
+   "name": "CommandedPose",
+   "module": "motion",
+   "signature": "(xyz, yaw_deg=0.0)",
+   "summary": "Internal commanded tip pose (xyz in m, yaw in deg) advanced by rate-limited steps.",
+   "source": "stack_red_on_green__p4h-sim-r1 policy.cmd; astra-sim-r3 pos/yaw"
+  },
+  {
+   "name": "reached",
+   "module": "motion",
+   "signature": "(cur, target, tol_xy=0.004, tol_z=0.004)",
+   "summary": "True if tip ``cur`` is within ``tol_xy`` horizontally and ``tol_z`` vertically of target.",
+   "source": "stack_red_on_green__p4h-sim-r1 approach convergence test"
+  },
+  {
+   "name": "GraspParams",
+   "module": "grasp",
+   "signature": "(**field_overrides)  # dataclass of tunables, see class docstring/fields",
+   "summary": "Tunable numbers of :class:`GraspController` (m, deg, m/row).",
+   "source": "lift_red__p4h-sim-r2 policy constants"
+  },
+  {
+   "name": "GraspController",
+   "module": "grasp",
+   "signature": "(color, params=None, detector: Optional[Callable] = None, horizon=8)",
+   "summary": "Reactive pick controller for one cube colour.",
+   "source": "lift_red__p4h-sim-r2 policy.Policy"
+  },
+  {
+   "name": "grasp_verdict",
+   "module": "grasp",
+   "signature": "(opening, miss_below=0.25, held_below=1.01)",
+   "summary": "Classify the gripper opening (obs['gripper'], 0..1) AFTER the close command settled.",
+   "source": "lift_red__p4h-sim-r2 / stack_red_on_green__p4h-sim-r1 close-phase gripper checks"
+  },
+  {
+   "name": "slip_detected",
+   "module": "grasp",
+   "signature": "(opening, hold_below=0.25)",
+   "summary": "True if, while carrying a cube, the opening dropped below ``hold_below`` (cube slipped out).",
+   "source": "lift_red__p4h-sim-r2 lift-phase drop check; astra-sim-r3 empty gap"
+  },
+  {
+   "name": "default_detector",
+   "module": "grasp",
+   "signature": "(color, **kw)",
+   "summary": "Detector callable ``img -> CubeDetection|None`` for ``color``: exact flat-shade detector",
+   "source": "lift_red__p4h-sim-r2 perception.detect"
+  },
+  {
+   "name": "PlaceTarget",
+   "module": "place",
+   "signature": "(kind, color=None, xy=None, support_top_z=0.045, dx=0, dy=0, yaw_deg=None, lift_z=0.3)  # use .on_cube(color) / .on_table(x, y) / .hold(lift_z)",
+   "summary": "Where a carried cube goes.",
+   "source": "stack_red_on_green__p4h-sim-r1 (green target, PLACE_Z)"
+  },
+  {
+   "name": "place_tip_z",
+   "module": "place",
+   "signature": "(target, grasp_z=0.014, clearance=0.001)",
+   "summary": "Tip height (m) at which to release over ``target``.",
+   "source": "stack_red_on_green__p4h-sim-r1 PLACE_Z"
+  },
+  {
+   "name": "transport_tip_z",
+   "module": "place",
+   "signature": "(place_z, margin=0.05, min_z=0.11)",
+   "summary": "Tip height (m) for carrying toward the target: ``max(place_z + margin, min_z)`` so the carried",
+   "source": "stack_red_on_green__p4h-sim-r1 transport z 0.11"
+  },
+  {
+   "name": "release_xy",
+   "module": "place",
+   "signature": "(target, support_xy=None)",
+   "summary": "Tip xy (m, (2,)) for release: the target xy plus (dx, dy).  ``support_xy`` is the detected",
+   "source": "stack_red_on_green__p4h-sim-r1 GREEN_DX"
+  },
+  {
+   "name": "release_yaw",
+   "module": "place",
+   "signature": "(target, support_yaw_deg, current_yaw_deg)",
+   "summary": "Yaw (deg) to release at: support-cube yaw for kind 'cube' (nearest equivalent to the current",
+   "source": "stack_red_on_green__p4h-sim-r1 place yaw"
+  },
+  {
+   "name": "verify_placed",
+   "module": "place",
+   "signature": "(img, pick_color, target_xy, support_top_z=0.045, tol=0.025, min_top_area=60, max_area=400)",
+   "summary": "Check from the head image that the placed cube sits over ``target_xy``.",
+   "source": "stack_red_on_green__p4h-sim-r1 policy._verify (z=0.09 plane)"
+  },
+  {
+   "name": "StageMachine",
+   "module": "stages",
+   "signature": "(first)",
+   "summary": "Minimal phase bookkeeping: ``phase``, ``timer`` (calls since entering), ``history``.",
+   "source": "new (phase bookkeeping)"
+  },
+  {
+   "name": "Task",
+   "module": "stages",
+   "signature": "(pick='red', place=PlaceTarget.on_cube('green'), pick_top_z=0.045)",
+   "summary": "One pick-and-place step: pick the cube of colour ``pick`` and put it per ``place``.",
+   "source": "new"
+  },
+  {
+   "name": "PickPlaceParams",
+   "module": "stages",
+   "signature": "(**field_overrides)  # dataclass of tunables, see class docstring/fields",
+   "summary": "All numbers of :class:`PickPlaceMachine` (m, deg; speeds are m or deg per control row).",
+   "source": "stack_red_on_green__p4h-sim-r1 policy constants"
+  },
+  {
+   "name": "PickPlaceMachine",
+   "module": "stages",
+   "signature": "(tasks, params=None)",
+   "summary": "Colour- and target-parameterised pick-and-place policy.",
+   "source": "stack_red_on_green__p4h-sim-r1 policy.Policy"
+  },
+  {
+   "name": "save_params",
+   "module": "fitting",
+   "signature": "(out_dir, params)",
+   "summary": "Write a JSON dict (numpy values converted) to ``out_dir/params.json``.",
+   "source": "lift_red__p4h-sim-r2 fit.py"
+  },
+  {
+   "name": "load_params",
+   "module": "fitting",
+   "signature": "(params_dir, default=None)",
+   "summary": "Read ``params_dir/params.json``; return ``default`` ({}) if missing/unreadable.",
+   "source": "lift_red__p4h-sim-r2 policy.__init__"
+  },
+  {
+   "name": "fit_grasp_offset",
+   "module": "fitting",
+   "signature": "(demos, color, detector=None, event_index=0, skip_methods=('fallback',), default_event=30)",
+   "summary": "Median (dx, dy) between the commanded tip xy at the grasp (gripper-close event) and the",
+   "source": "lift_red__p4h-sim-r2 fit.py"
+  }
+ ]
+}

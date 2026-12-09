@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+data/
+runs/
+logs/
+outputs/
+*.hdf5
+*.mp4
+.env
+
+# local debug output
+dbg*.log
+dbg*.txt
+policy_log.txt
+media/
