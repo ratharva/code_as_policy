@@ -25,6 +25,26 @@ OPENAI_MODELS = {
         "long_threshold": 272_000,
         "default_effort": "high",
     },
+    # Local Qwen 3.5 (35B-A3B, Q3_K_S GGUF) served by Ollama's OpenAI-compatible Responses API. Costs $0, so the
+    # dollar budget never stops a run: --max_turns does. "skillforge-qwen" is the Ollama model with num_ctx raised
+    # (see scripts/make_qwen_model.sh).
+    "qwen3.5-local": {
+        "price": {"input": 0.0, "cache_write": 0.0, "cache_read": 0.0, "output": 0.0},
+        "price_long": {"input": 0.0, "cache_write": 0.0, "cache_read": 0.0, "output": 0.0},
+        "long_threshold": 10**12,
+        "default_effort": "high",
+        "base_url": os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434/v1"),
+        "served_model": "skillforge-qwen",
+    },
+    # Any OpenAI-compatible Chat Completions server (llama-server, e.g. Qwen on another PC). Address, model name
+    # and key come from LOCAL_LLM_* in .env; see forge/agent_chat.py. $0, so --max_turns stops the run.
+    "local-chat": {
+        "price": {"input": 0.0, "cache_write": 0.0, "cache_read": 0.0, "output": 0.0},
+        "price_long": {"input": 0.0, "cache_write": 0.0, "cache_read": 0.0, "output": 0.0},
+        "long_threshold": 10**12,
+        "default_effort": "high",
+        "chat": True,
+    },
 }
 
 
@@ -82,7 +102,18 @@ def run_agent_openai(ws: Workspace, system: str, brief: str, budget_usd: float, 
                      log_path: Path | None = None, verbose: bool = True) -> RunResult:
     if model not in OPENAI_MODELS:
         raise ValueError(f"unknown model {model}; choose from {sorted(OPENAI_MODELS)}")
-    effort = effort or OPENAI_MODELS[model]["default_effort"]
+    cfg = OPENAI_MODELS[model]
+    if cfg.get("chat"):
+        from forge.agent_chat import run_agent_chat
+
+        return run_agent_chat(ws, system, brief, budget_usd, max_turns=max_turns, effort=effort, model=model,
+                              client=client, log_path=log_path, verbose=verbose)
+    effort = effort or cfg["default_effort"]
+    local = "base_url" in cfg
+    if client is None and local:
+        import openai
+
+        client = openai.OpenAI(base_url=cfg["base_url"], api_key="ollama", timeout=3600)
     if client is None:
         load_dotenv()
         if not os.environ.get("OPENAI_API_KEY"):
@@ -105,11 +136,17 @@ def run_agent_openai(ws: Workspace, system: str, brief: str, budget_usd: float, 
             print(msg, flush=True)
 
     for turn in range(1, max_turns + 1):
-        resp = client.responses.create(
-            model=model, instructions=system, input=items, tools=tools, store=False,
-            include=["reasoning.encrypted_content"], reasoning={"effort": effort, "summary": "auto"},
-            max_output_tokens=64000, prompt_cache_key=cache_key,
-        )
+        if local:  # Ollama: no encrypted reasoning or prompt-cache key; it keeps its own KV cache
+            resp = client.responses.create(
+                model=cfg["served_model"], instructions=system, input=items, tools=tools, store=False,
+                reasoning={"effort": effort}, max_output_tokens=32000,
+            )
+        else:
+            resp = client.responses.create(
+                model=model, instructions=system, input=items, tools=tools, store=False,
+                include=["reasoning.encrypted_content"], reasoning={"effort": effort, "summary": "auto"},
+                max_output_tokens=64000, prompt_cache_key=cache_key,
+            )
         usage.add(resp.usage)
         out = [_dump(i) for i in resp.output]
         if log:

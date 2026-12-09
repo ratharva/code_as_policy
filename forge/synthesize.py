@@ -137,7 +137,8 @@ def main():
     ap.add_argument("--budget_usd", type=float, required=True)
     ap.add_argument("--max_turns", type=int, default=80)
     ap.add_argument("--model", default="claude-opus-5-5",
-                    choices=["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "gpt-6.2-astra"])
+                    choices=["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "gpt-6.2-astra",
+                             "qwen3.5-local", "local-chat"])
     ap.add_argument("--effort", default=None, choices=["low", "medium", "high", "xhigh", "max"],
                     help="default: high (all models)")
     ap.add_argument("--episodes", type=int, default=100, help="test rollouts after the agent finishes")
