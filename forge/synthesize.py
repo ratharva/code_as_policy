@@ -99,13 +99,51 @@ policy/skilllib/README.md first. Registry:
 """
 
 
+# Optional (--workflow): the working order the Sonnet and Astra runs followed, written out for models that do not
+# find it themselves. The paid runs wrote a first policy by about their 7th (Sonnet) to 13th (Astra) tool call,
+# tested it at once on 8 then 24 episodes, and finished; the failed local-model runs explored for 40-50 turns,
+# chased offline error without a rollout, or broke a tool call with one very long write_file.
+WORKFLOW_SECTION = """How to work: this order solved these tasks fastest in earlier runs. You have {max_turns} turns, and \
+each of your responses that calls tools uses one.
+1. Orient, in about {t_orient} turns. Call describe_demos{lib_read}. Look at one or two demos (gripper events and a \
+few action rows) to see the task's sequence of grasps and placements. Do not survey every file or print whole demos.
+2. Write a complete first policy by turn {t_first}.{lib_build} Keep policy.py short, under about 100 lines. If there \
+is nothing to fit, fit.py can just save empty params. A rough policy that runs is worth more than a perfect plan.
+3. Test it in the simulator straight away: call rollout with every condition and 8 episodes. Offline validation \
+error is not what is scored: a policy can be centimetres off the demos and still succeed every time. Use validate \
+only to check that fit and predict run without errors.
+4. Repair from failures. When a rollout reports failures, read the trace and view the contact sheet of one failed \
+episode. Name the stage that went wrong (perception, grasp, carry, place, or recovery from the nudge or drop), make \
+one targeted change, and roll out again. If the same kind of fix fails twice, try a different idea.
+5. Confirm and finish. When every condition passes on 8 episodes, roll out 24. If that passes, call finish at once: \
+stop polishing once it passes.
+Rules: keep every tool output short (slice files and arrays, print summaries rather than raw data), because the \
+whole conversation has to fit in the context window. Write each file in one write_file call and keep it under about \
+150 lines; put helpers in their own file in policy/ so each call's arguments stay valid JSON. Do not repeat a check \
+whose result you already have.
+
+"""
+
+LIB_READ = (", read policy/skilllib/README.md, then read only the library module(s) whose skills fit this task "
+            "(for pick-and-place tasks, stages.py with PickPlaceMachine, Task and PlaceTarget)")
+LIB_BUILD = (" Build it from library skills: a pick-and-place task is usually a short list of Task(...) steps handed "
+             "to PickPlaceMachine, with detect_cube for perception, and a single grasp-and-lift can use "
+             "GraspController.")
+
+
+def workflow_section(max_turns: int, library: bool) -> str:
+    return WORKFLOW_SECTION.format(max_turns=max_turns, t_orient=max(4, round(0.15 * max_turns)),
+                                   t_first=max(8, round(0.25 * max_turns)), lib_read=LIB_READ if library else "",
+                                   lib_build=LIB_BUILD if library else "")
+
+
 def library_summary(lib_dir: Path) -> str:
     reg = json.loads((Path(lib_dir) / "registry.json").read_text())
     return "\n".join(f"- {s['name']}{s.get('signature', '')}: {s['summary']}" for s in reg["skills"])
 
 
 def system_prompt(perturb: tuple = (), sim: bool = False, obj: str = "red", library: Path | None = None,
-                  stacked_start: bool = False) -> str:
+                  stacked_start: bool = False, workflow_turns: int | None = None) -> str:
     ps = ""
     if perturb:
         ps = ("Test conditions: the final test runs the policy on the clean task and, separately, under each of these "
@@ -119,7 +157,8 @@ def system_prompt(perturb: tuple = (), sim: bool = False, obj: str = "red", libr
                                                  "below." if sim else "It is your only feedback: there is no "
                                                  "simulator access."),
                                   sim_section=(SIM_SECTION if sim else "") +
-                                  (LIBRARY_SECTION.format(registry=library_summary(library)) if library else ""))
+                                  (LIBRARY_SECTION.format(registry=library_summary(library)) if library else "") +
+                                  (workflow_section(workflow_turns, library is not None) if workflow_turns else ""))
 
 
 SYSTEM = system_prompt()
@@ -147,7 +186,11 @@ def main():
     ap.add_argument("--sim", action="store_true", help="give the agent the rollout tool (Phase 4 repair)")
     ap.add_argument("--num_demos", type=int, default=None, help="use only the first N demos (default: all 50)")
     ap.add_argument("--library", default=None, help="skill library dir to give the agent (Phase 5)")
+    ap.add_argument("--workflow", action="store_true",
+                    help="add the step-by-step working method to the system prompt (needs --sim; for local models)")
     args = ap.parse_args()
+    if args.workflow and not args.sim:
+        raise SystemExit("--workflow describes the rollout loop, so it needs --sim")
 
     from eval.offline import fit_policy, validate
     from eval.rollout import evaluate
@@ -182,7 +225,9 @@ def main():
     print(f"workspace: {root}")
     agent = run_agent_openai if is_openai else run_agent
     res = agent(ws, system_prompt(perturb, args.sim, TASKS[args.task].obj, library,
-                                     stacked_start=TASKS[args.task].init is not None), brief_for(args.task), budget_usd=args.budget_usd,
+                                     stacked_start=TASKS[args.task].init is not None,
+                                     workflow_turns=args.max_turns if args.workflow else None),
+                brief_for(args.task), budget_usd=args.budget_usd,
                 max_turns=args.max_turns, effort=effort, model=args.model, log_path=root / "transcript.jsonl")
     report = {"agent": res.__dict__}
     pol = root / "policy"

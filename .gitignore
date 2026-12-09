@@ -14,3 +14,6 @@ dbg*.log
 dbg*.txt
 policy_log.txt
 media/
+
+# Project page: its videos are published, unlike other media
+!site/assets/video/*.mp4

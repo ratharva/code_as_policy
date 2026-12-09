@@ -185,3 +185,16 @@ def test_library_prompt_section(tmp_path):
     p = system_prompt(("nudge",), True, "green", tmp_path)
     assert "find_cube(img, colour): locate a cube" in p and "green cube slides" in p
     assert "Skill library" not in system_prompt()
+
+
+def test_workflow_section_is_opt_in():
+    from forge.synthesize import system_prompt
+
+    lib = ROOT / "skills" / "library_v1"
+    base = system_prompt(("nudge", "drop"), True, "red", lib)
+    assert "How to work" not in base
+    w = system_prompt(("nudge", "drop"), True, "red", lib, workflow_turns=40)
+    assert w.startswith(base[:500]) and "You have 40 turns" in w and "first policy by turn 10" in w
+    assert "PickPlaceMachine" in w.split("How to work")[1]
+    bare = system_prompt(("nudge",), True, "red", None, workflow_turns=40)
+    assert "skilllib" not in bare.split("How to work")[1]  # no library, no library advice

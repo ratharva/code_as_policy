@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SkillForge: can a coding agent write robot policies that survive a shove?</title>
+  <meta name="description" content="A coding agent writes pure-code visuomotor policies from demos, repairs them with simulator rollouts, and reuses a shared skill library. Results across Claude, GPT and a local Qwen model in Isaac Lab.">
+  <meta name="theme-color" content="#163b35">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="site-header">
+    <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">sf</span> SkillForge</a>
+    <nav aria-label="Main navigation">
+      <a href="#results">Results</a>
+      <a href="#videos">Videos</a>
+      <a href="#quickstart">Quick start</a>
+      <a href="https://github.com/ratharva/code_as_policy">GitHub ↗</a>
+    </nav>
+  </header>
+  <div class="page-shell">
+    <aside class="sidebar">
+      <p class="eyebrow">In this post</p>
+      <nav aria-label="In this post">
+        <a href="#results">01 · Simulator in the loop</a>
+        <a href="#videos">02 · Watch the policies</a>
+        <a href="#library">03 · A shared skill library</a>
+        <a href="#local">04 · A local model</a>
+        <a href="#design-decisions">05 · Design decisions</a>
+        <a href="#workflow">06 · How it works</a>
+        <a href="#limits">07 · Limits & next steps</a>
+        <a href="#quickstart">08 · Try it</a>
+        <a href="#reference">09 · Explore the code</a>
+      </nav>
+      <div class="sidebar-note">Isaac Lab 3.0 · Newton physics<br>Claude, GPT and a local Qwen as the coding agent</div>
+    </aside>
+    <main id="content" tabindex="-1"><div class="hero" id="overview">
+<p class="eyebrow">SkillForge / Research in progress</p>
+<h1>Can a coding agent write robot policies that survive a shove?</h1>
+<div class="callout">
+<p><strong>Early finding: letting the agent run its policy in the simulator mostly removes the bad runs.</strong> Its worst single run rose from 53.5% to 91.5% robustness for Sonnet 5.5 at medium effort, from 85% to 97.5% at high effort, and from 92% to 98.5% for Opus 5.5. At high effort, the runs with the simulator were also <strong>cheaper</strong> for every model.</p>
+<p><strong>A shared skill library made new tasks about 15× cheaper for Sonnet</strong>, at $0.04 a run instead of $0.61, with the same success rate. Ten demonstrations did as well as fifty. On harder tasks the saving shrank to 3–5×, and it disappeared on a task the library has no skill for.</p>
+<p><strong>A 3-bit Qwen model running on a desktop GPU matched the API models on two of three tasks, for $0.</strong> It took 2–8× as many turns. When it fails, it is because it explores for too long before writing its first policy.</p>
+</div>
+<p class="lede">Pixel Code Policy showed that a coding agent can turn about 50 robot demonstrations into a pure-code visuomotor policy: classical vision, demo-fitted motion and a stage machine, with no neural network. It beat π0.5 on RoboTwin 2.0. I'm testing what happens when that agent can actually <em>run</em> its code.</p>
+<p>PCP checks its programs offline: how closely do the predicted actions match held-out demos? Feedback on real failures came from a person, and only on the hardest tasks. Every task also starts from scratch, at about 3.8 hours and 112M tokens each.</p>
+<p>SkillForge changes three things. The agent gets a <strong>rollout tool</strong>, so it can run the policy in Isaac Lab and see traces and camera frames of each failure. Policies that work feed a <strong>shared, tested skill library</strong>, so the next task starts from working code. And a <strong>planner</strong> will compose library skills for multi-step goals; that part is next.</p>
+<p>To find out whether a policy really closes the loop, the test shoves it. A <em>nudge</em> slides the cube 4–8 cm just before the grasp. A <em>drop</em> makes the cube slip out of the gripper after the lift. The demos never show either. A policy that replays a plan fixed at the first frame scores 0% on both.</p>
+<div class="hero-actions">
+<a class="button" href="#results">See the measured results ↓</a>
+<a class="button secondary" href="https://github.com/ratharva/code_as_policy">Read the code ↗</a>
+</div>
+<div class="facts"><span>8 tasks</span><span>167 agent runs</span><span>50,100 test episodes</span><span>4 coding models</span><span>≈$151 of API calls</span></div>
+</div>
+<details class="post-index"><summary>In this post</summary><nav aria-label="Post sections">        <a href="#results">01 · Simulator in the loop</a>
+        <a href="#videos">02 · Watch the policies</a>
+        <a href="#library">03 · A shared skill library</a>
+        <a href="#local">04 · A local model</a>
+        <a href="#design-decisions">05 · Design decisions</a>
+        <a href="#workflow">06 · How it works</a>
+        <a href="#limits">07 · Limits & next steps</a>
+        <a href="#quickstart">08 · Try it</a>
+        <a href="#reference">09 · Explore the code</a></nav></details>
+
+<section class="section" id="results">
+<p><span class="section-number">01</span></p>
+<h2>Simulator in the loop</h2>
+
+<p>The first experiment is an ablation with everything matched: the same system prompt, the same task brief including a description of both perturbations, the same tools and the same budget. The only difference is whether the agent has the rollout tool. Four model batches each ran 2 tasks × 2 conditions × 3 runs: 48 agent runs and 14,400 test episodes, for $62.29.</p>
+<p>The headline measure is <strong>robustness</strong>: the mean of nudge and drop success on 100 held-out test episodes each. Clean success was 95–100% almost everywhere, so it doesn't separate the conditions.</p>
+
+<div class="metric-strip">
+<div><strong>53.5% → 91.5%</strong><span>Worst-run robustness · Sonnet 5.5, medium effort, offline → with simulator</span></div>
+<div><strong>$0.51 vs $3.05</strong><span>Per run: Sonnet with the simulator (99%) beat Opus without it (97%)</span></div>
+<div><strong>−22 to −56%</strong><span>Cost of a sim run against its offline pair, every high-effort batch</span></div>
+</div>
+
+<figure class="figure" id="fig-robustness" aria-labelledby="fig1-t">
+<p class="fig-title" id="fig1-t">Figure 1 · Robustness under perturbation, offline only vs with simulator</p>
+<p class="fig-sub">Mean of nudge and drop success. Each batch is 6 runs (lift_red and stack_red_on_green × 3) with 100 test episodes per condition. The axis starts at 50%.</p>
+</figure>
+
+<p>With the simulator, every Claude batch had a higher mean and a much higher worst run. The means gained 2.5–8 points; the worst runs gained 6.5–38. Without the simulator, an agent sometimes ships recovery code that doesn't work, and it has no way to find out. The worst offline run recovered from a drop in just 31% of episodes. Its own summary said: <em>"Validation is open-loop, so the recovery logic (nudge and drop) is untested"</em> and <em>"The drop threshold of 0.4 is a guess."</em></p>
+<p>GPT-6.2 Astra was at the ceiling in both conditions: 100% offline on both tasks. For Astra, the simulator was a cost saving rather than a quality gain.</p>
+
+<figure class="figure" id="fig-p4-cost" aria-labelledby="fig2-t">
+<p class="fig-title" id="fig2-t">Figure 2 · API cost per agent run</p>
+<p class="fig-sub">Mean over the same 6 runs per cell. Hover a bar for the average turn count.</p>
+</figure>
+
+<p>At high effort, the sim run cost less than its offline pair for every model. Without the simulator, agents spend turns and output tokens reasoning about physics they can't check; one rollout answers the question. Astra's sim runs used 20 turns and 8k output tokens, against 31 turns and 21k offline. The exception was Sonnet at medium effort: offline, those agents stopped early with weaker policies, so the lower cost bought a worse result.</p>
+
+<p class="lead-in"><strong>Two observations I didn't expect.</strong></p>
+<ul>
+<li><strong>Offline demo-matching error points the wrong way.</strong> A closed-loop policy that re-detects the cube and retries drifts from the expert's timing and scores worse offline, even when it works better. A hand-written reference lift policy had 11 cm offline error and succeeded in 32 of 32 sim episodes. In one Haiku pair, the offline-only policy had 12 mm error and 92% robustness; the sim policy had 67 mm error and 100%.</li>
+<li><strong>Without a simulator, agents build their own.</strong> Five of the six Opus offline runs wrote a mock simulator (<code>minisim.py</code>, <code>mocksim.py</code>, <code>harness.py</code>, <code>simtest.py</code>). Those kinematic stand-ins can test the logic, but not the contact physics, and contact is where the offline failures happened.</li>
+</ul>
+
+<details class="measurement-details">
+<summary>Failure analysis, measurement definitions and downloads</summary>
+<p><strong>Three failure modes</strong> explain the failures I inspected. Each was diagnosed from contact sheets and from per-step traces of gripper opening, hand height and cube height.</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th>Failure mode</th><th>What the evidence shows</th><th>Does a rollout reveal it?</th></tr></thead>
+<tbody>
+<tr><td>Open-loop replay</td><td>The plan is fixed at the first frame. After a nudge, the arm grasps where the cube used to be. After a drop, it carries nothing until the time limit.</td><td>Yes, in the first rollout</td></tr>
+<tr><td>Retry loop beside a partly hidden cube</td><td>The policy detects the miss and retries, but grasps 1–2 cm off each time. One Sonnet offline run made 7–8 attempts per failed episode.</td><td>Yes: the trace shows the gripper reading 0 again and again</td></tr>
+<tr><td>Grasp on a cube edge</td><td>The fingers land on an edge and tip the cube onto its side, typically near 45° yaw, where the yaw estimate is ambiguous.</td><td>Rarely; it needs many episodes</td></tr>
+</tbody>
+</table>
+</div>
+<p><strong>Seeds.</strong> Demos use seeds from 1000, the rollout tool uses validation seeds from 3000, and the final test uses seeds from 5000. No agent ever sees a test seed.</p>
+<p><strong>Robustness</strong> is (nudge success + drop success) / 2 for one run. A batch's mean averages its 6 runs; its worst run is the single lowest. Each perturbation fires once per episode, seeded per episode.</p>
+<p><strong>Cost</strong> is API cost at list prices, with prompt caching. Opus offline runs read about 4.2M cached tokens each. Simulator GPU time is not included in the dollar figures; it is at most a few minutes per run.</p>
+<p><strong>GPU physics is not deterministic.</strong> The same seed can give a different result between batches, so individual episodes aren't exactly reproducible, but rates over 100 episodes are stable.</p>
+<p><a href="assets/results.json" download>Every run, one row each (JSON)</a> · <a href="assets/results.csv" download>Same data (CSV)</a>. Written by <code>scripts/site_data.py</code> from each run's <code>report.json</code>.</p>
+</details>
+</section>
+
+<section class="section" id="videos">
+<p><span class="section-number">02</span></p>
+<h2>Watch the policies</h2>
+
+<p>These clips show agent-written policies on the two harder multi-step tasks, with a perturbation firing in each. The left half is the head camera and the right half is the wrist camera: the only inputs the policy has. A red banner marks the moment the perturbation fires, and a green banner marks success. Both clips use seed 7000, outside every seed range the agent or the test used.</p>
+<div class="video-grid">
+<figure class="video-card">
+<video controls muted loop playsinline preload="metadata" poster="assets/video/swap_cubes_nudge.jpg" width="1296" height="576">
+<source src="assets/video/swap_cubes_nudge.mp4" type="video/mp4">
+<a href="assets/video/swap_cubes_nudge.mp4">Download the swap_cubes clip (MP4)</a>
+</video>
+<figcaption><span class="eyebrow">swap_cubes · nudge · 20 s</span><strong>Swap the two cubes, via a temporary spot.</strong> Just before the first grasp, the nudge knocks the red cube aside. The policy re-detects it, picks it up and parks it, moves green into red's old place, then brings red to green's old place. The policy is <strong>39 lines of Python</strong>, written by Sonnet 5.5 on top of the skill library from 10 demos, in 7 turns for $0.10. Test score: 100 / 99 / 100% clean / nudge / drop.</figcaption>
+</figure>
+<figure class="video-card">
+<video controls muted loop playsinline preload="metadata" poster="assets/video/invert_stack_drop.jpg" width="1296" height="576">
+<source src="assets/video/invert_stack_drop.mp4" type="video/mp4">
+<a href="assets/video/invert_stack_drop.mp4">Download the invert_stack clip (MP4)</a>
+</video>
+<figcaption><span class="eyebrow">invert_stack · drop · 12 s</span><strong>Invert the stack: red starts on green, green must end on red.</strong> Soon after the arm lifts red off the stack, the drop perturbation makes it slip out and land beside the stack. The policy notices the empty gripper, re-detects red, picks it up again, sets it down and stacks green on top. The policy is 72 lines, written by Sonnet 5.5 with the library from 10 demos, in 14 turns for $0.23. Test score: 99 / 98 / 98%.</figcaption>
+</figure>
+</div>
+<p>For comparison, the scripted expert that produced the demos reads privileged simulator state and still stacks successfully only 75% of the time on <code>invert_stack</code>: stacked cubes sink and rock by 5–10 mm on MuJoCo-Warp physics. The agent's policies only see pixels and robot state, yet they beat their teacher.</p>
+</section>
+
+<section class="section" id="library">
+<p><span class="section-number">03</span></p>
+<h2>A shared skill library</h2>
+
+<p>After Phase 4, Sonnet read the four policies that scored 100% on every test condition and turned them into a package: 50 registered skills for perception, geometry, motion, grasping, placing, stage sequencing and parameter fitting, with 56 unit tests and a worked example. That took 28 requests and $1.05. The harness then checked it: the library had to rebuild both source tasks and pass 32 sim episodes per condition at ≥90% before it was frozen as <code>skills/library_v1</code>.</p>
+<p>Then came new tasks the library never saw, each run with the rollout tool and both perturbations, in three setups: no library with 50 demos, library with 50 demos, and library with 10 demos. The first three tasks are close variants of the source tasks. The next three are harder: <code>swap_cubes</code> needs three pick-and-places, <code>invert_stack</code> starts from a stack, and <code>push_red_to_green</code> fails if the cube is ever lifted.</p>
+
+<div class="metric-strip">
+<div><strong>$0.61 → $0.04</strong><span>Sonnet, mean cost per new task · no library → library + 10 demos · 3 near tasks</span></div>
+<div><strong>30 → 5 turns</strong><span>Sonnet, mean turns per run, same comparison</span></div>
+<div><strong>≥ 91%</strong><span>Lowest score on any test condition, across all 108 library-phase runs</span></div>
+</div>
+
+<figure class="figure" id="fig-library" aria-labelledby="fig3-t">
+<p class="fig-title" id="fig3-t">Figure 3 · Cost per run on new tasks, with and without the library</p>
+<p class="fig-sub">Mean API cost over 3 runs per cell. "Harder" tasks were run after the library was frozen and are not covered by its worked example. Use the buttons to switch models.</p>
+</figure>
+
+<p><strong>For Sonnet, the library turns a new task into a few requests.</strong> It read the README, built the policy from the library's pick-and-place routine, checked it with one or two rollouts and finished. Without the library, Sonnet's runs varied from 12 to 67 requests. Ten demos did as well as fifty, and were cheaper.</p>
+<p><strong>The saving shrinks as tasks move away from the library.</strong> On <code>swap_cubes</code> the cost fell from $0.73 to $0.14 a run, and on <code>invert_stack</code> from $1.13 to $0.38. On <code>push_red_to_green</code>, which needs a pushing skill the library doesn't have, library runs cost <em>more</em> ($0.67 against $0.57).</p>
+<p><strong>GPT-6.2 Astra doesn't use the library as a recipe.</strong> In the transcripts I read, it reads 6–8 library files, runs 7–12 Python checks, and then writes its own perception and stage logic, importing only small helpers. Its library runs cost the same or more, and its success rate was already ~100%.</p>
+
+<details class="measurement-details">
+<summary>Success rates by setup</summary>
+<p>Mean robustness (nudge and drop) over 9 runs per cell, with the worst run in brackets.</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th>Model · task set</th><th style="text-align:right">No library · 50</th><th style="text-align:right">Library · 50</th><th style="text-align:right">Library · 10</th></tr></thead>
+<tbody>
+<tr><td>Sonnet 5.5 · near tasks</td><td style="text-align:right">99.3% (97.0)</td><td style="text-align:right">99.0% (98.0)</td><td style="text-align:right">99.2% (98.5)</td></tr>
+<tr><td>Sonnet 5.5 · harder tasks</td><td style="text-align:right">98.4% (95.0)</td><td style="text-align:right">98.9% (97.0)</td><td style="text-align:right">98.4% (92.0)</td></tr>
+<tr><td>GPT-6.2 Astra · near tasks</td><td style="text-align:right">99.9% (99.5)</td><td style="text-align:right">100% (100)</td><td style="text-align:right">100% (100)</td></tr>
+<tr><td>GPT-6.2 Astra · harder tasks</td><td style="text-align:right">99.5% (98.5)</td><td style="text-align:right">99.9% (99.5)</td><td style="text-align:right">99.6% (98.0)</td></tr>
+</tbody>
+</table>
+</div>
+<p>The library changed what a new task costs, not whether it gets solved. Phase 5 cost $39.24 in total, including $1.05 to build the library; the harder-task batch cost about $49.</p>
+</details>
+</section>
+
+<section class="section" id="local">
+<p><span class="section-number">04</span></p>
+<h2>A local model as the coding agent</h2>
+
+<p>As a side experiment for accuracy and speed, I pointed the same harness at Qwen running in llama-server on a desktop GPU. It's a 3-bit (IQ3_XXS) quantisation with a 131k context, with vision and tool calls. The setup is the cheapest one from the library phase: library, 10 demos, rollout tool, a 60-turn limit.</p>
+<p>The first runs failed in harness-level ways, so the Qwen numbers come in three versions:</p>
+<ul>
+<li><strong>Baseline:</strong> the unmodified harness.</li>
+<li><strong>Harness fixes:</strong> a turn counter in each tool result, a wrap-up warning at 85% of turns, reminders when the agent never rolls out or repeats an identical validation, a retry when llama-server returns a malformed tool call, and the context raised from 64k to 131k.</li>
+<li><strong>Working method:</strong> the fixes plus a short system-prompt section that spells out the method Sonnet and Astra found by themselves. It says: write a first policy by 25% of turns, roll out with 8 episodes, repair one change at a time, confirm with 24 episodes, and finish. These runs are labelled separately because they give Qwen a recipe the other models didn't get.</li>
+</ul>
+
+<figure class="figure" id="fig-qwen-score" aria-labelledby="fig4-t">
+<p class="fig-title" id="fig4-t">Figure 4 · Test success per run: local Qwen against the API models</p>
+<p class="fig-sub">Each dot is one agent run, showing the mean of clean, nudge and drop success over 100 episodes each. Hollow dots are runs that ended without any policy. Hover a dot for the run's details.</p>
+</figure>
+
+<figure class="figure" id="fig-qwen-time" aria-labelledby="fig5-t">
+<p class="fig-title" id="fig5-t">Figure 5 · Agent time per run</p>
+<p class="fig-sub">Wall-clock time the agent spent writing and repairing, excluding the final test. Same runs as Figure 4; runs with no policy are omitted.</p>
+</figure>
+
+<div class="metric-strip">
+<div><strong>5 of 6</strong><span>Qwen runs with fixes (or fixes + working method) scoring ≥ 98% on every condition · lift_green and swap_cubes</span></div>
+<div><strong>0 of 5</strong><span>Qwen runs that solved invert_stack within 60 turns, across all three versions</span></div>
+<div><strong>$0</strong><span>API cost · each run sent 0.8–2M prompt tokens to the local server</span></div>
+</div>
+
+<p><strong>When Qwen finishes, its policies are as good as the paid models'.</strong> Every Qwen policy that finished a task scored 98–100%. Each fix solved a different failure. The larger context removed the overflows, and the retry removed the crashes. The turn counter and reminders took <code>lift_green</code> from 1 of 2 runs to 3 of 3, and the working method took <code>swap_cubes</code> from 0 of 1 to 2 of 2.</p>
+<p><strong>What still fails is the start.</strong> Qwen spends 20–50 turns reading demos and library files before it writes anything. The best <code>swap_cubes</code> run wrote its first policy at turn 11 and finished at turn 33. On <code>invert_stack</code>, first policies came at turns 16 and 34, leaving too little room. The better run ran out of turns while fixing a real bug in the green-on-red stacking step, at 27 / 28 / 1%.</p>
+<p>In wall-clock time, Qwen took about 3 minutes on <code>lift_green</code>, close to Astra but about 6× Sonnet, which needed only 4 turns there. On <code>swap_cubes</code> it took 1.3–2.9× as long as Sonnet. The next fix to try is a hard cut-off: block the exploring tools after 25% of the turns until <code>policy.py</code> exists.</p>
+</section>
+
+<section class="section" id="design-decisions">
+<p><span class="section-number">05</span></p>
+<h2>Design decisions</h2>
+
+<p><strong>Perturb only at test time.</strong> The demos stay clean, as they would from a person teleoperating. Nudge and drop fire only in evaluation, so a policy can't pass by memorising a recovery it was shown. The agent is <em>told</em> about both in either condition, so the ablation measures whether it can check its recovery code, not whether it knows it needs some.</p>
+<p><strong>Keep privileged state away from the policy.</strong> The scripted expert reads the true cube poses; the agent's copies of the demos have that state removed. The rollout tool does show the true cube height in its failure traces, labelled as a diagnostic the policy can't observe. That is realistic for repair in simulation, but it is extra information the offline agent doesn't get.</p>
+<p><strong>Separate validation and test seeds.</strong> Rollouts during repair use seeds from 3000; the final 300-episode test uses seeds from 5000. An agent can overfit its validation seeds, but it can't see the test.</p>
+<p><strong>Admit a library only after it passes a check.</strong> Promotion writes unit tests, then the library must rebuild the tasks it came from and pass them in simulation. A library that gets worse is rejected before any later task depends on it.</p>
+<p><strong>Run generated code behind a guard.</strong> Policies run in a subprocess with credentials stripped from the environment. A safety layer clamps every action to 5 cm per step and to the workspace, and aborts on NaN.</p>
+<p><strong>One harness for every model.</strong> Claude goes through the Anthropic Messages API, GPT-6.2 Astra through the OpenAI Responses API, and Qwen through an OpenAI-compatible chat endpoint. They get the same prompts, tools, images and budget rules. Extra guards for local models are off unless set.</p>
+</section>
+
+<section class="section" id="workflow">
+<p><span class="section-number">06</span></p>
+<h2>How it works</h2>
+
+<div aria-label="Pipeline: demonstrations, agent writes and repairs a policy, held-out test, library promotion" class="pipeline">
+<div class="pipeline-step">
+<p class="eyebrow">01 · Demonstrate</p>
+<p><strong>Scripted expert → 50 demos.</strong> A plan-based expert reads simulator state and records head and wrist RGB, robot state, actions and gripper events to HDF5.</p>
+</div>
+<div class="pipeline-step">
+<p class="eyebrow">02 · Write & repair</p>
+<p><strong>Coding agent.</strong> It inspects demos, writes <code>policy.py</code> and <code>fit.py</code>, validates offline and, with <code>--sim</code>, rolls out and reads the failures.</p>
+</div>
+<div class="pipeline-step">
+<p class="eyebrow">03 · Test & promote</p>
+<p><strong>100 episodes × clean, nudge, drop.</strong> Policies that pass every condition can be promoted into the shared skill library.</p>
+</div>
+</div>
+<p><strong>The scene.</strong> NVIDIA Isaac Lab 3.0, run as a Python package without the full Isaac Sim app, on Newton (MuJoCo-Warp) physics with Warp ray-traced cameras. A Franka Panda arm on a table with a red and a green 4.5 cm cube, and 320×240 head and wrist cameras. Control runs at 15 Hz, and an action is a fingertip target pose plus a gripper command. 32 parallel environments with two cameras run at about 1.2k env-steps/s in 2.5 GB, on one 12 GB laptop GPU.</p>
+<p><strong>The policy contract.</strong> A policy is a Python class that receives RGB images and robot state and returns an action. <code>fit.py</code> fits its parameters from the demos. The harness refits on all demos before the test, so a policy can't carry over state from the agent's session.</p>
+<p><strong>The rollout tool.</strong> It refits the policy, then runs 4–32 episodes per condition on validation seeds. For each failure it returns the perturbation that fired, a per-step trace of gripper opening, hand height and cube height, and a 12-frame contact sheet from the cameras.</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th>Task</th><th>Goal</th><th style="text-align:right">Steps</th><th style="text-align:right">Expert success</th></tr></thead>
+<tbody>
+<tr><td><code>lift_red</code></td><td>Red cube 8 cm above the table, gripper closed</td><td style="text-align:right">150</td><td style="text-align:right">100%</td></tr>
+<tr><td><code>stack_red_on_green</code></td><td>Red on green within 2 cm, released, green unmoved</td><td style="text-align:right">260</td><td style="text-align:right">89%</td></tr>
+<tr><td><code>lift_green</code></td><td>Lift the green cube</td><td style="text-align:right">150</td><td style="text-align:right">100%</td></tr>
+<tr><td><code>stack_green_on_red</code></td><td>Stack green on red</td><td style="text-align:right">260</td><td style="text-align:right">86%</td></tr>
+<tr><td><code>place_red_beside_green</code></td><td>Set red on the table 8 cm beside green</td><td style="text-align:right">260</td><td style="text-align:right">100%</td></tr>
+<tr><td><code>swap_cubes</code></td><td>Each cube ends within 2.5 cm of where the other started</td><td style="text-align:right">650</td><td style="text-align:right">100%</td></tr>
+<tr><td><code>invert_stack</code></td><td>Start with red on green; end with green on red</td><td style="text-align:right">450</td><td style="text-align:right">75%</td></tr>
+<tr><td><code>push_red_to_green</code></td><td>Push red to green without ever lifting it</td><td style="text-align:right">300</td><td style="text-align:right">98%</td></tr>
+</tbody>
+</table>
+</div>
+<p>The first two tasks were used for the simulator ablation; the library was built from them. The other six are new tasks for the library.</p>
+</section>
+
+<section class="section" id="limits">
+<p><span class="section-number">07</span></p>
+<h2>Limits & next steps</h2>
+<p>The results point the same way across models, but how big the effect is rests on few runs and easy tasks.</p>
+<ul>
+<li><strong>Three runs per cell.</strong> Agent runs vary widely; two identical Sonnet sim runs scored 86% and 100% on drop. Several gaps rest on one bad run, and I report no significance tests.</li>
+<li><strong>The tasks are near saturated.</strong> Strong models score 96–100% in both conditions, which compresses the differences.</li>
+<li><strong>The perturbations are mild.</strong> There is at most one nudge before the grasp or one drop after the lift.</li>
+<li><strong>Simulation only.</strong> Repair and test use the same simulator on different seeds. This measures robustness to the perturbations, not sim-to-real transfer. PCP's RoboTwin numbers aren't directly comparable.</li>
+<li><strong>Model comparisons are descriptive.</strong> Effort levels aren't calibrated across vendors, and the local Qwen is a heavily compressed 3-bit build.</li>
+</ul>
+<p class="lead-in"><strong>The next experiments.</strong></p>
+<ol>
+<li><strong>Harsher conditions</strong>: repeated nudges, a nudge during descent, a drop while carrying, and camera noise, so the strong models stop saturating.</li>
+<li><strong>Grow the library</strong>: promote the Phase 5 policies into library v2, check whether later tasks get cheaper still, and confirm the check rejects a library that got worse.</li>
+<li><strong>Fix the local model's slow start</strong>: a hard cut-off on exploring, and a 90-turn limit on <code>invert_stack</code>.</li>
+<li><strong>The planner</strong>: an agent that turns a multi-step goal in plain language into a sequence of library skills, compared with a planner that has no library.</li>
+</ol>
+</section>
+
+<section class="section" id="quickstart">
+<p><span class="section-number">08</span></p>
+<h2>Try it</h2>
+<p>You need Linux, an NVIDIA GPU (developed on a 12 GB RTX 5070 Ti laptop), Python 3.12 and <a href="https://docs.astral.sh/uv/">uv</a>. The first run of a new environment compiles Warp kernels and is slow; later runs hit the cache.</p>
+<p class="lead-in"><strong>1. Install Isaac Lab 3.0 in kitless mode.</strong></p>
+<pre><code class="language-bash">uv venv --python 3.12 .venv
+uv pip install --python .venv "isaaclab[ovphysx,mimic,video]==3.0.0" \
+  --extra-index-url https://pypi.nvidia.com --torch-backend cu130
+</code></pre>
+<p class="lead-in"><strong>2. Generate demos and the agent's privilege-free copy.</strong></p>
+<pre><code class="language-bash">.venv/bin/python -m demos.generate --task lift_green --num 50 --num_envs 32 --seed 1000
+.venv/bin/python -c "from forge.data import export_agent_demos; print(export_agent_demos('lift_green'))"
+</code></pre>
+<p class="lead-in"><strong>3. Add an API key.</strong> Copy <code>.env.example</code> to <code>.env</code> and set <code>ANTHROPIC_API_KEY</code> or <code>OPENAI_API_KEY</code>. For a local model, set <code>LOCAL_LLM_BASE_URL</code> and <code>LOCAL_LLM_MODEL</code> instead. <code>.env</code> is git-ignored, and the agent's code runs with credentials stripped.</p>
+<p class="lead-in"><strong>4. Let an agent write a policy, with the simulator and the library.</strong></p>
+<pre><code class="language-bash">.venv/bin/python -m forge.synthesize --task lift_green \
+  --model claude-sonnet-5-5 --budget_usd 1.8 \
+  --perturb nudge,drop --sim \
+  --library skills/library_v1 --num_demos 10 \
+  --run my-first-run
+</code></pre>
+<p>Drop <code>--sim</code> for the offline-only (PCP-style) condition. Drop <code>--library</code> to start from scratch. For a local model, use <code>--model local-chat --workflow</code>.</p>
+<p class="lead-in"><strong>5. Read the run.</strong> Everything lands in <code>runs/forge/lift_green/my-first-run/</code>: <code>SUMMARY.md</code> (the agent's own write-up), <code>policy/</code>, <code>report.json</code> with test results, <code>transcript.jsonl</code> and contact sheets of test failures.</p>
+<pre><code class="language-bash">.venv/bin/python scripts/site_data.py          # refresh this page's data from all runs
+python3 -m http.server 8000 --directory site --bind 127.0.0.1
+</code></pre>
+</section>
+
+<section class="section" id="reference">
+<p><span class="section-number">09</span></p>
+<h2>Explore the code</h2>
+<pre><code class="language-text">sim/        Isaac Lab tabletop scene, tasks, perturbations (nudge, drop)
+demos/      Plan-based scripted experts, demo generation, HDF5 loader
+forge/      The coding agent: synthesize.py (entry point), tools,
+            agent loops for Anthropic / OpenAI / local chat, promote.py
+eval/       Offline validation, rollouts, the agent's rollout tool
+skills/     Shared skill library (library_v1: 50 skills + unit tests)
+safety/     Action clamping and workspace guard for generated code
+planner/    Phase 6: composing library skills for multi-step goals (next)
+scripts/    Batch launchers, result summaries, this page's data
+site/       This page
+</code></pre>
+<ul class="reference-list">
+<li><a href="https://github.com/ratharva/code_as_policy/blob/main/forge/synthesize.py">forge/synthesize.py ↗</a><span>Run an agent on a task: flags, prompt, budget</span></li>
+<li><a href="https://github.com/ratharva/code_as_policy/blob/main/eval/sim_tool.py">eval/sim_tool.py ↗</a><span>The rollout tool and its failure reports</span></li>
+<li><a href="https://github.com/ratharva/code_as_policy/blob/main/sim/perturb.py">sim/perturb.py ↗</a><span>How nudge and drop are applied</span></li>
+<li><a href="https://github.com/ratharva/code_as_policy/tree/main/skills/library_v1">skills/library_v1 ↗</a><span>The promoted library, README and tests</span></li>
+<li><a href="https://github.com/ratharva/code_as_policy/blob/main/forge/promote.py">forge/promote.py ↗</a><span>How policies become library skills</span></li>
+</ul>
+</section></main>
+  </div>
+  <footer class="site-footer"><span>SkillForge</span><span>Experiments in agent-written robot policies.</span><a href="https://github.com/ratharva/code_as_policy">Explore the repository ↗</a></footer>
+  <script src="assets/charts.js" defer></script>
+</body>
+</html>

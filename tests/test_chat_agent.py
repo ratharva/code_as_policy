@@ -81,7 +81,9 @@ def test_chat_loop_end_to_end(tmp_path, server):
     t3 = {m["tool_call_id"]: m["content"] for m in client.requests[3]["messages"] if m["role"] == "tool"}
     assert t3["c3"].startswith("ERROR:") and t3["c4"].startswith("INVALID_INPUT") and "not valid JSON" in t3["c5"]
     assert client.requests[4]["messages"][-1]["content"].startswith("Continue with the task")
-    assert (tmp_path / "t.jsonl").read_text().count("\n") == 5
+    lines = [json.loads(l) for l in (tmp_path / "t.jsonl").read_text().splitlines()]
+    assert lines[0] == {"settings": {"sampling": {}, "turn_notes": False, "loop_nudge": False}}
+    assert sum("turn" in l for l in lines) == 5
 
 
 @needs_demos
@@ -100,3 +102,98 @@ def test_chat_turn_limit(tmp_path, server):
     client = FakeChat([reply(tc(i, "read_file", {"path": "nothing.txt"})) for i in range(3)])
     res = run_agent_chat(ws, "sys", "brief", budget_usd=1, max_turns=3, client=client, verbose=False)
     assert res.stop == "max_turns" and res.turns == 3
+
+
+class StubWS:
+    """Just enough Workspace for the guard tests: validate always returns the same text, rollout can be counted."""
+
+    def __init__(self, sim=True):
+        names = ["validate", "read_file", "finish"] + (["rollout"] if sim else [])
+        self.tool_specs = [{"name": n, "description": n, "input_schema": {"type": "object", "properties": {}}}
+                           for n in names]
+        self.finished, self.rollouts, self.validations = None, [], []
+
+    def call(self, name, args):
+        if name == "finish":
+            self.finished = "done"
+        if name == "rollout":
+            self.rollouts.append({})
+        return ("mean error 12.0 mm" if name == "validate" else "ok"), False
+
+
+def user_texts(req):
+    return [m["content"] for m in req["messages"] if m["role"] == "user" and isinstance(m["content"], str)]
+
+
+def test_guards_off_by_default(server):
+    client = FakeChat([reply(tc(i, "validate", {})) for i in range(12)])
+    run_agent_chat(StubWS(), "sys", "brief", budget_usd=1, max_turns=12, client=client, verbose=False)
+    last = client.requests[-1]
+    assert not {"temperature", "top_p", "presence_penalty", "extra_body"} & set(last)
+    assert not any("[turn " in (m["content"] or "") for m in last["messages"] if m["role"] == "tool")
+    assert user_texts(last) == ["brief"]
+
+
+def test_sampling_settings_sent(server, monkeypatch):
+    for k, v in (("TEMPERATURE", "0.6"), ("TOP_P", "0.95"), ("TOP_K", "20"), ("PRESENCE_PENALTY", "0.5")):
+        monkeypatch.setenv(f"LOCAL_LLM_{k}", v)
+    client = FakeChat([reply(tc(1, "finish", {}))])
+    run_agent_chat(StubWS(), "sys", "brief", budget_usd=1, client=client, verbose=False)
+    r = client.requests[0]
+    assert r["temperature"] == 0.6 and r["top_p"] == 0.95 and r["presence_penalty"] == 0.5
+    assert r["extra_body"] == {"top_k": 20}
+
+
+def test_turn_notes_and_wrap_up(server, monkeypatch):
+    monkeypatch.setenv("LOCAL_LLM_TURN_NOTES", "1")
+    client = FakeChat([reply(tc(i, "read_file", {})) for i in range(10)])
+    run_agent_chat(StubWS(), "sys", "brief", budget_usd=1, max_turns=10, client=client, verbose=False)
+    tools = [m["content"] for m in client.requests[3]["messages"] if m["role"] == "tool"]
+    assert tools[-1].endswith("[turn 3 of 10]")
+    texts = [user_texts(r) for r in client.requests]
+    assert not any(t.startswith("Turns nearly") for t in texts[7])  # turn 8 is the first at 85% of 10...
+    assert any(t.startswith("Turns nearly") for t in texts[8])
+    assert sum(t.startswith("Turns nearly used up") for t in texts[-1]) == 1  # ...and it is sent once
+
+
+def test_loop_nudges(server, monkeypatch):
+    monkeypatch.setenv("LOCAL_LLM_LOOP_NUDGE", "1")
+    client = FakeChat([reply(tc(i, "validate", {})) for i in range(12)])
+    run_agent_chat(StubWS(), "sys", "brief", budget_usd=1, max_turns=12, client=client, verbose=False)
+    last = user_texts(client.requests[-1])
+    assert sum(t.startswith("validate returned exactly the same") for t in last) == 2  # capped at two
+    assert sum(t.startswith("Reminder: you have not run") for t in last) == 1
+    # no rollout tool (offline runs): no simulator reminder
+    client = FakeChat([reply(tc(i, "read_file", {})) for i in range(12)])
+    run_agent_chat(StubWS(sim=False), "sys", "brief", budget_usd=1, max_turns=12, client=client, verbose=False)
+    assert user_texts(client.requests[-1]) == ["brief"]
+
+
+def test_rollout_cancels_reminder(server, monkeypatch):
+    monkeypatch.setenv("LOCAL_LLM_LOOP_NUDGE", "1")
+    client = FakeChat([reply(tc(0, "rollout", {}))] + [reply(tc(i, "read_file", {})) for i in range(1, 12)])
+    run_agent_chat(StubWS(), "sys", "brief", budget_usd=1, max_turns=12, client=client, verbose=False)
+    assert user_texts(client.requests[-1]) == ["brief"]
+
+
+class FlakyChat(FakeChat):
+    """Answers 500 'Failed to parse tool call' a set number of times before each real reply."""
+
+    def __init__(self, turns, failures):
+        super().__init__(turns)
+        self.failures = failures
+
+    def _create(self, **kw):
+        if self.failures:
+            self.failures -= 1
+            raise RuntimeError("Error code: 500 - Failed to parse tool call arguments as JSON: parse error")
+        return super()._create(**kw)
+
+
+def test_malformed_tool_call_is_retried(server):
+    client = FlakyChat([reply(tc(1, "finish", {}))], failures=2)
+    res = run_agent_chat(StubWS(), "sys", "brief", budget_usd=1, client=client, verbose=False)
+    assert res.stop == "finished"
+    with pytest.raises(RuntimeError, match="Failed to parse"):  # past the limit it still fails loudly
+        run_agent_chat(StubWS(), "sys", "brief", budget_usd=1, verbose=False,
+                       client=FlakyChat([reply(tc(1, "finish", {}))], failures=4))
